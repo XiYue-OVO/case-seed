@@ -1,10 +1,6 @@
 # CaseSeed
 
-本地 OI 样例（测试数据）生成器。用纯 Win32 API + C++17 编写，Release 编译后是单个绿色 exe：双击即用，不写注册表，不依赖任何第三方库或 dll（联网检查更新使用系统自带 WinHTTP）。
-
-在“格式编辑框”里手写样例格式（空格与换行直接打出来），用 `$名称$` 插入随机占位符；右键占位符可设置类型、范围与依赖关系；点“生成并运行”，程序自动生成 `T1.in ... TN.in`，再调用标程生成对应的 `T1.out ... TN.out`。
-
-> **界面说明**：整个程序（主窗口 + 占位符属性 / 选项 / 关于对话框）全部使用 Direct2D / DirectWrite 自绘，浅色现代扁平风格，无原生子控件、无原生对话框。自绘控件已实现光标、选区、水平/垂直滚动、**中文输入法（IME）**、复制/粘贴/剪切/全选、撤销/重做（Ctrl+Z/Y）、下拉框、复选框与右键菜单。仅文件/文件夹选择框使用 Windows 系统对话框（系统级体验）。生成/编译/运行的核心逻辑保持独立，未受界面重写影响。
+本地 OI 样例（测试数据）生成器。用C++17编写，Release 编译后是单个绿色exe：双击即用，不写注册表，不依赖任何第三方库或 dll（联网检查更新使用系统自带 WinHTTP）。
 
 ---
 
@@ -25,9 +21,7 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 cmake --build build --config Release
 ```
 
-产物：`build/Release/CaseSeed.exe`（约 240 KiB，远小于 5 MiB）。
-
-> 若用 VS 2022 打开：菜单“文件 → 打开 → CMake”，选择本目录的 `CMakeLists.txt` 即可，选择 x64 + Release 构建。
+产物：`build/Release/CaseSeed.exe`。
 
 ### 无需 CMake：直接双击 `build.bat`
 
@@ -45,7 +39,7 @@ cmake --build build --config Release
 
 ## 二、快速使用流程
 
-1. **写模板**：左侧“格式模板”是原生多行 EDIT，支持中文输入法、复制粘贴、撤销和右键菜单。直接敲空格与换行。占位符写成 `$名称$`，例如：
+1. **写模板**：左侧“格式模板”，占位符写成 `$名称$`，例如：
 
    ```
    $n$
@@ -54,7 +48,7 @@ cmake --build build --config Release
 
    点“添加输入”可在光标处依次插入 `$x1$`、`$x2$`…（自动跳过已存在的名字）。
 
-2. **配置占位符**：在模板里右键某个 `$name$` → 弹出“占位符属性”；或在右下“占位符列表”双击某一行。设置类型、范围等（详见第四节）。列表里显示“未配置”的项必须配置后才能生成。
+2. **配置占位符**：在“占位符列表”双击某一行。设置类型、范围等（详见第四节）。列表里显示“未配置”的项必须配置后才能生成。
 
 3. **准备标程**（二选一，见第五节）：
 
@@ -67,32 +61,19 @@ cmake --build build --config Release
 
    - “仅生成 in”：只生成 `Ti.in`；
    - “仅运行 out”：对生成的 `Ti.in` 跑标程产出 `Ti.out`；
-   - “生成并运行”（`F5`）：一步到位。
-   
+   - “生成并运行”：一步到位。
+
    **生成过程**：`.in`/`.out` 先临时写到 **`<exe目录>\CaseSeed\CaseSeedOIDataTmp\`**（不存在会自动创建，不占用固定盘符），全部生成成功后打包为 zip 放到你设置的输出目录，随后临时文件被**移至回收站**——输出目录里**只有一个 zip，没有任何散落文件**。zip 为标准格式（无压缩、无加密、无子文件夹），`T1.in ... Tn.in`、`T1.out ... Tn.out` 直接位于根目录，任何解压软件均可打开。
 
    包名中的 `\ / : * ? " < > |` 等 Windows 非法字符会被自动过滤。生成前若 `CaseSeedOIDataTmp` 里还残留其他文件，会弹窗让你选择“覆盖”（删除该文件夹后重建）或“取消”（不生成任何文件）。
 
    > **运行时数据目录**：程序首次启动会在 exe 同目录自动创建 `CaseSeed\` 文件夹，下列内容都放在其中，exe 同目录保持干净：
+   >
    > - `CaseSeed\config.ini`（配置）
    > - `CaseSeed\CaseSeedOIDataTmp\`（生成中转，用完清空）
    > - `CaseSeed\CaseSeedNewVision\`（更新下载的新版本）
-   
+
    生成前会检查输出目录是否已有同名 zip：有则弹窗让你选择“覆盖”或“取消”（取消不产生任何文件）；zip 写入失败（磁盘满/权限不足）会弹窗提示原因且不留半成品。点“打开输出目录”可直接查看 zip。生成中按 `Esc` 取消。
-
-6. **快捷键**：`Ctrl+S` 保存模板到 exe 同目录的 `template.tpl`；`F5` 生成并运行；`Esc` 取消当前生成；`Tab` 在输入框内插入缩进（4 空格）；`Ctrl+Tab` 在控件间切换焦点。输入框支持 `Ctrl+A/C/X/V/Z/Y`（全选/复制/剪切/粘贴/撤销/重做）与右键菜单。
-
-配置（输出目录、ZIP 包名、g++ 路径、样例数、标程模式、超时、种子、换行符、软件目录）自动写入 `CaseSeed\config.ini`，无需注册表。升级后若 exe 同目录还留有旧 `config.ini`，首次启动会自动迁移到 `CaseSeed\`。
-
-7. **自动检查更新**：每次启动时，程序在后台向 Gitee 查询最新 release（`MC_XiYue_OvO/case-seed`）。若最新 `tag_name` 与当前版本（`1.0.0`）不同，会自动把 release 中名字含 `CaseSeed` 的 exe 下载到 **`<exe目录>\CaseSeed\CaseSeedNewVision\`**，并用 Windows 系统通知提示：“CaseSeed新版本<版本号>已就绪，下次启动时自动完成替换”。检查在后台进行，不阻塞界面；当前版本号定义在 `src/Config.h` 的 `kAppVersion`。
-
-8. **下次启动自动替换**：启动时（主窗口出现之前）若检测到 `CaseSeedNewVision\` 里有合法 exe（非空且带 MZ 头），会**自动**完成替换，不弹确认框：
-   - 把当前 `CaseSeed.exe` 重命名为 `CaseSeed.exe.old-<时间戳>`（运行中的 exe 允许改名）；
-   - 把新 exe 复制成 `CaseSeed.exe`；
-   - 启动新进程并传入 `--updated-from=<退避文件名>`，旧进程立即退出；
-   - 新进程启动时删除退避文件与 `CaseSeedNewVision\`，再正常初始化界面。
-
-   失败兜底：复制/启动失败会回滚成旧版本并提示“自动更新失败，旧版本已恢复”；目录不可写（如装在 Program Files）会提示“当前目录不可写，自动更新跳过，请手动以管理员身份替换”并保留新 exe；`CaseSeedNewVision\` 内为空或无效文件则直接删除该目录、正常启动。每次启动都会顺带清理上次残留的 `.old-*` 文件。若直接从 `CaseSeedNewVision\` 里双击启动，则不触发替换。全过程只操作 exe 与该文件夹，不写注册表、不依赖安装器。
 
 ---
 
@@ -160,9 +141,6 @@ cmake --build build --config Release
 **Q：日志提示 `unrecognized command line option '-std=c++17'`？**
 A：这是旧版 g++（如 Dev-Cpp 的 TDM-GCC 4.9.2）不认识 C++17 选项。新版程序已自动探测并降级（日志会显示"已自动降级为 -std=c++14"），一般无需处理；若你用的是旧版本程序，请更新 CaseSeed 或换用较新的 MinGW-w64。若标程本身用了 C++17 语法，则必须换新版 g++。
 
-**Q：日志出现 `占位符 $$` 或空名配置？**
-A：右键点在占位符边界上可能误判，新版本已加空名防御并忽略此类无效操作。请更新到最新版本。
-
 **Q：点生成提示“占位符尚未配置类型与范围”？**
 A：模板里出现的每个占位符都要先在属性对话框点“确定”保存一次（列表里不再是“未配置”）。右键模板中的占位符，或双击占位符列表项即可配置。
 
@@ -175,41 +153,17 @@ A：标程可能死循环或读入方式不匹配（如等待文件而非 stdin�
 **Q：生成的数字和我想的不一样？**
 A：检查范围表达式里引用的变量名是否与占位符完全一致（区分大小写）；确认“优先取边界值”“允许重复”等选项是否符合预期。填固定种子可复现后逐项排查。
 
-**Q：中文显示乱码？**
-A：界面统一使用 Microsoft YaHei UI；模板 `.tpl` 以带 BOM 的 UTF-8 保存，读取时自动识别 UTF-8/UTF-16/ANSI。请用记事本或 VS Code 以 UTF-8 编辑 `.tpl`。
-
 **Q：能否不用 g++？**
 A：可以。切到“已有 exe”模式，直接用任意编译器（MSVC、Clang、g++ 等）预先编译好标程，选中它即可，程序本身不关心标程用什么编译。
 
 ---
 
-## 七、源码结构
+## 七、相关链接：
 
-```
-CaseSeed/
-├── CMakeLists.txt          # 构建脚本（WIN32 子系统 / C++17 / O2 / W4 / MD）
-├── README.md
-└── src/
-    ├── main.cpp            # wWinMain、COM 初始化、加速键、消息循环
-    ├── MainWindow.*        # 自绘窗口、消息路由、命中测试、布局、业务逻辑
-    ├── D2DRender.*         # Direct2D/DirectWrite 渲染基础、主题配色、绘制原语
-    ├── UIControls.*        # 自绘控件库（文本框/按钮/单选/列表/标签/面板/复选/下拉，含 IME 与剪贴板）
-    ├── ModalDialog.*       # 通用 Direct2D 自绘模态对话框框架
-    ├── Template.*          # 模板解析（$name$ 占位符）、占位符配置结构
-    ├── Expression.*        # 小型表达式求值器（+ - * / % 括号 变量）
-    ├── RandomGen.*         # 随机数据生成（依赖惰性求值、同名一致性、边界/前后缀）
-    ├── ProcessUtil.*       # CreateProcessW + 三管道重定向、超时、断管处理
-    ├── FileDialogs.*       # IFileOpenDialog / IFileSaveDialog 文件夹与文件选择
-    ├── Dialogs.*           # 占位符属性 / 选项 / 关于对话框
-    ├── Worker.*            # 后台工作线程：生成→临时目录→打包 zip→回收站清理
-    ├── ZipWriter.*         # 零依赖标准 ZIP 打包器（stored / CRC32 / 原子替换）
-    ├── UpdateChecker.*     # 启动时后台检查 Gitee 新版本、下载、系统通知（WinHTTP）
-    ├── AutoUpdate.*        # 启动时自动替换（rename-then-replace + --updated-from 重启）
-    ├── Config.*            # config.ini 读写
-    ├── Common.*            # 字符串/编码工具、UTF-8 文件读写、消息定义
-    └── resource.h/.rc      # 对话框资源（文案在运行时设为中文）+ 程序图标 icon.ico
-```
+- Gitee仓库：[https://gitee.com/MC_XiYue_OvO/case-seed](https://gitee.com/MC_XiYue_OvO/case-seed)
 
-> **程序图标**：项目根目录的 `icon.ico` 会在编译时通过 `resource.rc` 的 `IDI_APP_ICON ICON "icon.ico"` 打进 exe（构建脚本用 `rc /I <项目根>` 定位），主窗口、模态对话框的标题栏/任务栏/Alt+Tab 图标都取自该资源。
+- Github仓库：
 
-生成逻辑中三处关键约定已在源码中文注释里重点标注：**同名占位符一致性**、**表达式引用求值（惰性生成与循环依赖检测）**、**进程超时与断管处理**。
+- 维护者B站主页：[https://space.bilibili.com/3546842342099775](https://space.bilibili.com/3546842342099775)
+
+- 爱发电：[https://ifdian.net/a/xiyueovo](https://ifdian.net/a/xiyueovo)
