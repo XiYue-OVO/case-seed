@@ -93,6 +93,26 @@ bool FindJsonStringField(const std::string& s, const std::string& key, std::stri
     return true;
 }
 
+// 找到 key 对应的布尔值（key 形如 "prerelease"）
+bool FindJsonBoolField(const std::string& s, const std::string& key, bool& value) {
+    const std::string pattern = "\"" + key + "\"";
+    size_t p = s.find(pattern);
+    if (p == std::string::npos) return false;
+    p = s.find(':', p + pattern.size());
+    if (p == std::string::npos) return false;
+    ++p;
+    while (p < s.size() && (s[p] == ' ' || s[p] == '\t' || s[p] == '\r' || s[p] == '\n')) ++p;
+    if (s.compare(p, 4, "true") == 0) {
+        value = true;
+        return true;
+    }
+    if (s.compare(p, 5, "false") == 0) {
+        value = false;
+        return true;
+    }
+    return false;
+}
+
 // 在 assets 数组里找到 name 含 "CaseSeed" 的对象的 browser_download_url
 bool FindCaseSeedAssetUrl(const std::string& json, std::string& url) {
     const size_t assetsPos = json.find("\"assets\"");
@@ -266,6 +286,15 @@ DWORD WINAPI UpdateThread(LPVOID) {
     const std::wstring remote = NormalizeVersion(tagW);
     if (_wcsicmp(cur.c_str(), remote.c_str()) == 0) {
         PostUpdateLog(hwnd, L"更新检查：已是最新版本（" + std::wstring(kAppVersion) + L"）。");
+        return 0;
+    }
+
+    // 预发行版（prerelease=true）不推送更新：只有正式版才下载安装。
+    // 字段缺失时按正式版处理（向后兼容）。
+    bool prerelease = false;
+    if (FindJsonBoolField(body, "prerelease", prerelease) && prerelease) {
+        PostUpdateLog(hwnd, L"更新检查：最新版本 " + tagW +
+                               L" 为预发行版（prerelease），不推送更新。");
         return 0;
     }
 

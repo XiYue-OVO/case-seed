@@ -199,7 +199,7 @@ private:
 // ---------------- 关于对话框 ----------------
 class AboutDialog : public ModalDialog {
 public:
-    AboutDialog() : ModalDialog(L"关于 CaseSeed", 420, 244) {}
+    AboutDialog() : ModalDialog(L"关于 CaseSeed", 420, 256) {}
     void BuildControls(float W, float) override {
         auto* title = AddControl<UILabel>(1, L"CaseSeed", 24.0f, true);
         title->SetColor(Theme::Primary);
@@ -208,20 +208,30 @@ public:
         version->SetColor(Theme::TextMuted);
         version->SetRect(18, 62, W - 36, 24);
 
-        // 并排的两个蓝色按钮（与底部"确定"同样的 primary 样式）
+        // 两行两列的蓝色按钮（与底部"确定"同样的 primary 样式）
         const float gap = 12.0f;
         const float side = 18.0f;
         const float btnW = (W - side * 2 - gap) / 2.0f;
-        const float btnY = 108.0f;
         const float btnH = 34.0f;
+        const float row1 = 108.0f;
+        const float row2 = row1 + btnH + 12.0f;
+        const float col2 = side + btnW + gap;
 
         auto* bili = AddControl<UIButton>(3, L"B站主页", true);
-        bili->SetRect(side, btnY, btnW, btnH);
+        bili->SetRect(side, row1, btnW, btnH);
         bili->SetOnClick([] { OpenUrl(L"https://space.bilibili.com/3546842342099775"); });
 
         auto* gitee = AddControl<UIButton>(4, L"Gitee", true);
-        gitee->SetRect(side + btnW + gap, btnY, btnW, btnH);
+        gitee->SetRect(col2, row1, btnW, btnH);
         gitee->SetOnClick([] { OpenUrl(L"https://gitee.com/MC_XiYue_OvO/case-seed"); });
+
+        auto* github = AddControl<UIButton>(5, L"Github仓库", true);
+        github->SetRect(side, row2, btnW, btnH);
+        github->SetOnClick([] { OpenUrl(L"https://github.com/XiYue-OVO/case-seed"); });
+
+        auto* afdian = AddControl<UIButton>(6, L"爱发电", true);
+        afdian->SetRect(col2, row2, btnW, btnH);
+        afdian->SetOnClick([] { OpenUrl(L"https://ifdian.net/a/xiyueovo"); });
     }
     // 关于页只需一个"确定"
     bool ShowCancel() const override { return false; }
