@@ -162,7 +162,7 @@ A：可以。切到“已有 exe”模式，直接用任意编译器（MSVC、Cl
 
 - Gitee仓库：[https://gitee.com/MC_XiYue_OvO/case-seed](https://gitee.com/MC_XiYue_OvO/case-seed)
 
-- Github仓库：
+- Github仓库：[https://github.com/XiYue-OVO/case-seed](https://github.com/XiYue-OVO/case-seed)
 
 - 维护者B站主页：[https://space.bilibili.com/3546842342099775](https://space.bilibili.com/3546842342099775)
 
