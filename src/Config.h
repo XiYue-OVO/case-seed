@@ -4,8 +4,8 @@
 
 #include "Common.h"
 
-// 当前软件版本（用于启动时与 Gitee 最新 release 的 tag_name 比较）
-constexpr const wchar_t* kAppVersion = L"1.0.0";
+// 当前软件版本（用于启动时与 Gitee 最新 release 的 tag_name 比较，也用于"关于"页显示）
+constexpr const wchar_t* kAppVersion = L"1.1.0";
 
 struct AppConfig {
     std::wstring outputDir;

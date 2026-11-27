@@ -1,5 +1,6 @@
 #include "Dialogs.h"
 
+#include "Config.h"
 #include "Expression.h"
 #include "ModalDialog.h"
 
@@ -204,7 +205,8 @@ public:
         auto* title = AddControl<UILabel>(1, L"CaseSeed", 24.0f, true);
         title->SetColor(Theme::Primary);
         title->SetRect(18, 22, W - 36, 36);
-        auto* version = AddControl<UILabel>(2, L"正式版 1.0.0", 13.0f, false);
+        // 版本号统一取自 Config.h 的 kAppVersion，避免多处硬编码不同步
+        auto* version = AddControl<UILabel>(2, std::wstring(L"正式版 ") + kAppVersion, 13.0f, false);
         version->SetColor(Theme::TextMuted);
         version->SetRect(18, 62, W - 36, 24);
 
