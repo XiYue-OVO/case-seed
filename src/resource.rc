@@ -1,0 +1,75 @@
+// resource.rc
+// 所有界面文案在 WM_INITDIALOG 中设为中文，资源脚本本身保持纯 ASCII，
+// 避免不同代码页下 rc.exe 对中文字面量的解释差异。
+#include <windows.h>
+#include "resource.h"
+
+/////////////////////////////////////////////////////////////////////////////
+// 程序图标：项目根目录的 icon.ico
+// （rc 通过 /I <项目根目录> 查找，构建脚本见 build.bat）
+//
+IDI_APP_ICON ICON "icon.ico"
+
+/////////////////////////////////////////////////////////////////////////////
+// 占位符属性对话框
+//
+IDD_PLACEHOLDER DIALOGEX 0, 0, 300, 244
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Placeholder"
+FONT 9, "Microsoft YaHei UI", 0, 0
+BEGIN
+    LTEXT           "Name:", IDC_ST_PLNAME, 8, 12, 50, 12
+    COMBOBOX        IDC_COMBO_TYPE, 64, 10, 110, 60, CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Min:", IDC_ST_MIN, 8, 34, 50, 12
+    EDITTEXT        IDC_EDIT_MIN, 64, 32, 100, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Max:", IDC_ST_MAX, 172, 34, 30, 12
+    EDITTEXT        IDC_EDIT_MAX, 204, 32, 80, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Decimals:", IDC_ST_DEC, 8, 56, 50, 12
+    EDITTEXT        IDC_EDIT_DEC, 64, 54, 40, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Charset:", IDC_ST_CHARSET, 8, 78, 50, 12
+    EDITTEXT        IDC_EDIT_CHARSET, 64, 76, 220, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Len min:", IDC_ST_LENMIN, 8, 100, 50, 12
+    EDITTEXT        IDC_EDIT_LENMIN, 64, 98, 40, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Len max:", IDC_ST_LENMAX, 120, 100, 40, 12
+    EDITTEXT        IDC_EDIT_LENMAX, 164, 98, 40, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Prefix:", IDC_ST_PREFIX, 8, 122, 50, 12
+    EDITTEXT        IDC_EDIT_PREFIX, 64, 120, 100, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Suffix:", IDC_ST_SUFFIX, 172, 122, 30, 12
+    EDITTEXT        IDC_EDIT_SUFFIX, 204, 120, 80, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    CONTROL         "Allow duplicate", IDC_CHK_DUP, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 8, 146, 130, 14
+    CONTROL         "Prefer boundary", IDC_CHK_BOUNDARY, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 150, 146, 140, 14
+    LTEXT           "", IDC_ST_HINT, 8, 168, 280, 40
+    DEFPUSHBUTTON   "OK", IDOK, 170, 220, 55, 16
+    PUSHBUTTON      "Cancel", IDCANCEL, 235, 220, 55, 16
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// 选项对话框
+//
+IDD_OPTIONS DIALOGEX 0, 0, 270, 152
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Options"
+FONT 9, "Microsoft YaHei UI", 0, 0
+BEGIN
+    LTEXT           "Seed:", IDC_ST_SEED, 8, 14, 50, 12
+    EDITTEXT        IDC_EDIT_SEED, 64, 12, 185, 13, ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Newline:", IDC_ST_NEWLINE, 8, 38, 50, 12
+    COMBOBOX        IDC_COMBO_NEWLINE, 64, 36, 185, 50, CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Timeout:", IDC_ST_TIMEOUT, 8, 62, 50, 12
+    EDITTEXT        IDC_EDIT_TIMEOUT, 64, 60, 185, 13, ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP
+    LTEXT           "", IDC_ST_OPTION_HINT, 8, 86, 245, 30
+    DEFPUSHBUTTON   "OK", IDOK, 140, 130, 55, 16
+    PUSHBUTTON      "Cancel", IDCANCEL, 205, 130, 55, 16
+END
+
+/////////////////////////////////////////////////////////////////////////////
+// 关于对话框
+//
+IDD_ABOUT DIALOGEX 0, 0, 270, 110
+STYLE DS_SETFONT | DS_MODALFRAME | DS_FIXEDSYS | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "About"
+FONT 9, "Microsoft YaHei UI", 0, 0
+BEGIN
+    CTEXT           "CaseSeed", IDC_ST_ABOUT, 8, 16, 250, 62
+    DEFPUSHBUTTON   "OK", IDOK, 105, 84, 60, 16
+END

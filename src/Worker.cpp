@@ -1,0 +1,394 @@
+#include "Worker.h"
+
+#include "ProcessUtil.h"
+#include "RandomGen.h"
+#include "ZipWriter.h"
+
+#include <shellapi.h>
+#include <algorithm>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+
+namespace {
+
+std::atomic<bool> g_running{false};
+std::atomic<bool> g_cancel{false};
+std::unique_ptr<WorkerParams> g_params;
+
+void PostLog(HWND hwnd, LogLevel level, const std::wstring& text) {
+    auto* entry = new LogEntry{level, text};
+    if (!PostMessageW(hwnd, WM_APP_LOG, 0, reinterpret_cast<LPARAM>(entry))) {
+        delete entry;  // 投递失败，避免内存泄漏
+    }
+}
+
+void PostProgress(HWND hwnd, int current, int total) {
+    PostMessageW(hwnd, WM_APP_PROGRESS, static_cast<WPARAM>(current),
+                 static_cast<LPARAM>(total));
+}
+
+void PostDone(HWND hwnd, bool ok) {
+    PostMessageW(hwnd, WM_APP_DONE, ok ? 1 : 0, 0);
+}
+
+std::wstring ErrorText(DWORD err) {
+    wchar_t* raw = nullptr;
+    FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                       FORMAT_MESSAGE_IGNORE_INSERTS,
+                   nullptr, err, MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
+                   reinterpret_cast<LPWSTR>(&raw), 0, nullptr);
+    std::wstring text = (raw != nullptr) ? raw : L"";
+    if (raw != nullptr) {
+        LocalFree(raw);
+    }
+    return cs::Trim(text);
+}
+
+std::wstring IndexTag(int i) {
+    return L"第 " + std::to_wstring(i) + L" 个样例";
+}
+
+bool FileExists(const std::wstring& path) {
+    return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+void PostZipError(HWND hwnd, const std::wstring& reason) {
+    auto* text = new std::wstring(reason);
+    if (!PostMessageW(hwnd, WM_APP_ZIP_ERROR, 0, reinterpret_cast<LPARAM>(text))) {
+        delete text;
+    }
+}
+
+// 读取文件全部字节（打包 .in/.out 用）
+std::vector<uint8_t> ReadAllBytes(const std::wstring& path) {
+    std::ifstream file(path, std::ios::binary);
+    if (!file) return std::vector<uint8_t>();
+    return std::vector<uint8_t>((std::istreambuf_iterator<char>(file)),
+                                std::istreambuf_iterator<char>());
+}
+
+// 把目录下的所有文件移至回收站（保留目录本身）
+// 用 SHFileOperationW + FOF_ALLOWUNDO，符合"移至回收站"而非永久删除。
+bool MoveFilesToRecycleBin(const std::wstring& dir) {
+    std::wstring fileList;
+    WIN32_FIND_DATAW fd{};
+    const std::wstring pattern = cs::JoinPath(dir, L"*");
+    HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+    if (hFind == INVALID_HANDLE_VALUE) {
+        return true;  // 目录不存在或无文件，视为已清空
+    }
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        fileList += cs::JoinPath(dir, fd.cFileName);
+        fileList.push_back(L'\0');
+    } while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+
+    if (fileList.empty()) return true;
+    fileList.push_back(L'\0');  // 双 null 结尾
+
+    SHFILEOPSTRUCTW op{};
+    op.hwnd = nullptr;
+    op.wFunc = FO_DELETE;
+    op.pFrom = fileList.c_str();
+    op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT |
+                FOF_NOERRORUI | FOF_NOCONFIRMMKDIR;
+    const int result = SHFileOperationW(&op);
+    return result == 0 && !op.fAnyOperationsAborted;
+}
+
+DWORD WINAPI WorkerThread(LPVOID) {
+    HWND hwnd = nullptr;
+    bool allOk = true;
+
+    std::wstring tempDir;
+    std::wstring cppPath;
+    std::wstring stdExePath;
+    std::wstring dataTmpDir;  // 生成数据中转目录，结束时清空
+
+    if (g_params) {
+        const WorkerParams& p = *g_params;
+        hwnd = p.notifyHwnd;
+
+        // ---- 随机种子：空则取系统时间，日志中显式输出便于复现 ----
+        std::wstring seed = p.seed;
+        if (seed.empty()) {
+            seed = std::to_wstring(GetTickCount64()) + L"_" +
+                   std::to_wstring(static_cast<unsigned long>(GetCurrentProcessId()));
+        }
+        PostLog(hwnd, LogLevel::Info, L"随机种子: " + seed + L"（在“选项”填入相同值可复现）");
+
+        // ---- 生成前检查：所有占位符必须已配置 ----
+        for (const auto& name : CollectPlaceholderNames(p.doc)) {
+            const auto it = p.configs.find(name);
+            if (it == p.configs.end() || !it->second.configured) {
+                PostLog(hwnd, LogLevel::Error,
+                        L"占位符 $" + name + L"$ 尚未配置类型与范围，请右键或在列表中设置。");
+                allOk = false;
+                break;
+            }
+        }
+
+        // ---- 准备标程 ----
+        if (allOk && p.needOut) {
+            if (p.cfg.sourceMode) {
+                wchar_t tmpBuf[MAX_PATH] = {};
+                GetTempPathW(MAX_PATH, tmpBuf);
+                tempDir = std::wstring(tmpBuf) + L"CaseSeed_" +
+                          std::to_wstring(static_cast<unsigned long>(GetCurrentProcessId())) +
+                          L"_" + std::to_wstring(GetTickCount64()) + L"\\";
+                CreateDirectoryW(tempDir.c_str(), nullptr);
+                cppPath = tempDir + L"solution.cpp";
+                stdExePath = tempDir + L"solution.exe";
+
+                std::wstring err;
+                if (!cs::WriteTextFile(cppPath, p.sourceCode, false, &err)) {
+                    PostLog(hwnd, LogLevel::Error, err);
+                    allOk = false;
+                } else {
+                    // 探测编译器支持的最高 C++ 标准：老版本 g++（如 TDM-GCC 4.9.2）
+                    // 不认识 -std=c++17，自动降级到 c++14 / c++11。
+                    const std::wstring stdFlag =
+                        DetectCppStandard(p.cfg.gppPath, 15000, &g_cancel);
+                    if (stdFlag.empty()) {
+                        PostLog(hwnd, LogLevel::Warning,
+                                L"未能探测到可用的 C++ 标准，将使用编译器默认标准。");
+                    } else if (stdFlag != L"-std=c++17") {
+                        PostLog(hwnd, LogLevel::Info,
+                                L"编译器不支持 C++17，已自动降级为 " + stdFlag);
+                    }
+                    const std::wstring command = QuotePath(p.cfg.gppPath) + L" \"" + cppPath +
+                                                 L"\" " + stdFlag + L" -O2 -o \"" +
+                                                 stdExePath + L"\"";
+                    PostLog(hwnd, LogLevel::Info, L"编译命令: " + command);
+                    const ProcResult compile = CompileSource(
+                        p.cfg.gppPath, cppPath, stdExePath, tempDir, stdFlag, 120000, &g_cancel);
+                    if (!compile.started) {
+                        PostLog(hwnd, LogLevel::Error, L"无法启动编译器: " + compile.error);
+                        allOk = false;
+                    } else if (compile.cancelled) {
+                        PostLog(hwnd, LogLevel::Warning, L"编译已被取消。");
+                        allOk = false;
+                    } else if (compile.exitCode != 0) {
+                        PostLog(hwnd, LogLevel::Error, L"标程编译失败（退出码 " +
+                                                           std::to_wstring(compile.exitCode) + L"）：");
+                        std::wstring compilerLog = cs::Utf8ToWide(compile.stderrData);
+                        if (compilerLog.empty()) {
+                            compilerLog = cs::Utf8ToWide(compile.stdoutData);
+                        }
+                        if (compilerLog.empty()) {
+                            compilerLog = L"（编译器未输出错误信息）";
+                        }
+                        PostLog(hwnd, LogLevel::Error, cs::Trim(compilerLog));
+                        allOk = false;
+                    } else {
+                        PostLog(hwnd, LogLevel::Success, L"标程编译成功。");
+                    }
+                }
+            } else {
+                stdExePath = p.cfg.exePath;
+                if (!FileExists(stdExePath)) {
+                    PostLog(hwnd, LogLevel::Error, L"找不到标程可执行文件: " + stdExePath);
+                    allOk = false;
+                }
+            }
+        }
+
+        // ---- 逐样例生成 / 运行 ----
+        if (allOk) {
+            // 临时目录：<exe目录>\CaseSeed\CaseSeedOIDataTmp（不硬编码盘符）。
+            // 是否有残留文件已由 UI 线程在启动前检查并处理，这里只需确保目录存在。
+            dataTmpDir = cs::TempDataDir();
+            CreateDirectoryW(dataTmpDir.c_str(), nullptr);
+
+            const int total = p.cfg.sampleCount;
+            const DWORD timeoutMs = static_cast<DWORD>(p.cfg.timeoutSec) * 1000u;
+
+            for (int i = 1; i <= total; ++i) {
+                if (g_cancel.load(std::memory_order_relaxed)) {
+                    PostLog(hwnd, LogLevel::Warning, L"已取消生成。");
+                    allOk = false;
+                    break;
+                }
+
+                const std::wstring sampleSeed =
+                    seed + L"#" + std::to_wstring(i);  // 每份样例独立、整体可复现
+                const std::wstring baseName = L"T" + std::to_wstring(i);
+                // 生成到固定临时目录，不在输出目录留下散落文件
+                const std::wstring inPath =
+                    cs::JoinPath(dataTmpDir, baseName + L".in");
+                const std::wstring outPath =
+                    cs::JoinPath(dataTmpDir, baseName + L".out");
+
+                if (p.needIn) {
+                    std::wstring text;
+                    std::wstring err;
+                    if (!GenerateSample(p.doc, p.configs, cs::HashString(sampleSeed),
+                                        p.cfg.crlf, text, err)) {
+                        PostLog(hwnd, LogLevel::Error,
+                                IndexTag(i) + L" 生成失败: " + err);
+                        allOk = false;
+                        break;
+                    }
+                    if (!cs::WriteTextFile(inPath, text, false, &err)) {
+                        PostLog(hwnd, LogLevel::Error, IndexTag(i) + L" 写入失败: " + err);
+                        allOk = false;
+                        break;
+                    }
+                }
+
+                if (p.needOut) {
+                    std::ifstream inFile(inPath, std::ios::binary);
+                    const std::string input((std::istreambuf_iterator<char>(inFile)),
+                                            std::istreambuf_iterator<char>());
+                    inFile.close();
+
+                    const ProcResult run = RunStdProgram(stdExePath, input, timeoutMs, &g_cancel);
+                    if (run.cancelled) {
+                        PostLog(hwnd, LogLevel::Warning, L"已取消生成。");
+                        allOk = false;
+                        break;
+                    }
+                    if (!run.started) {
+                        PostLog(hwnd, LogLevel::Error,
+                                IndexTag(i) + L" 无法启动标程: " + run.error);
+                        allOk = false;
+                        continue;
+                    }
+                    if (run.timedOut) {
+                        PostLog(hwnd, LogLevel::Error,
+                                IndexTag(i) + L" 运行超时（" +
+                                    std::to_wstring(p.cfg.timeoutSec) + L" 秒），已强制结束。");
+                        allOk = false;
+                        continue;
+                    }
+                    if (run.exitCode != 0) {
+                        PostLog(hwnd, LogLevel::Error,
+                                IndexTag(i) + L" 标程退出码非 0: " +
+                                    std::to_wstring(run.exitCode));
+                        allOk = false;
+                    }
+                    if (!run.stderrData.empty()) {
+                        std::wstring stderrText = cs::Utf8ToWide(run.stderrData);
+                        if (stderrText.size() > 2000) {
+                            stderrText.resize(2000);
+                            stderrText += L"\n...（stderr 过长已截断）";
+                        }
+                        PostLog(hwnd, LogLevel::Warning,
+                                IndexTag(i) + L" stderr 输出:\n" + cs::Trim(stderrText));
+                    }
+                    std::ofstream outFile(outPath, std::ios::binary | std::ios::trunc);
+                    if (outFile) {
+                        outFile.write(run.stdoutData.data(),
+                                      static_cast<std::streamsize>(run.stdoutData.size()));
+                        outFile.close();
+                    } else {
+                        PostLog(hwnd, LogLevel::Error,
+                                IndexTag(i) + L" 无法写入 " + outPath);
+                        allOk = false;
+                    }
+                    PostLog(hwnd, LogLevel::Info,
+                            IndexTag(i) + L" 完成，耗时 " +
+                                std::to_wstring(run.elapsedMs) + L" ms。");
+                } else {
+                    PostLog(hwnd, LogLevel::Info, IndexTag(i) + L" .in 已生成。");
+                }
+
+                PostProgress(hwnd, i, total);
+            }
+
+            // ---- 生成完成：打包成 zip，然后清空临时目录 ----
+            if (allOk && !g_cancel.load(std::memory_order_relaxed)) {
+                PostLog(hwnd, LogLevel::Info, L"正在打包数据为 zip…");
+                std::vector<ZipFileEntry> entries;
+
+                WIN32_FIND_DATAW fd{};
+                const std::wstring pattern = cs::JoinPath(dataTmpDir, L"T*.*");
+                HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+                if (hFind != INVALID_HANDLE_VALUE) {
+                    do {
+                        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+                        const std::wstring name = fd.cFileName;
+                        // 只收集 T*.in / T*.out，直接放在 zip 根目录（无子文件夹）
+                        if (name.size() < 2 || name[0] != L'T') continue;
+                        const std::wstring full = cs::JoinPath(dataTmpDir, name);
+                        ZipFileEntry entry;
+                        entry.name = cs::WideToUtf8(name);
+                        entry.data = ReadAllBytes(full);
+                        entries.push_back(std::move(entry));
+                    } while (FindNextFileW(hFind, &fd));
+                    FindClose(hFind);
+                }
+                std::sort(entries.begin(), entries.end(),
+                          [](const ZipFileEntry& a, const ZipFileEntry& b) {
+                              return a.name < b.name;
+                          });
+
+                std::wstring zipErr;
+                if (!WriteZipFile(p.zipPath, entries, &zipErr)) {
+                    // 失败：WriteZipFile 已保证不留半成品；
+                    PostZipError(hwnd, L"zip 写入失败：\n" + zipErr);
+                    PostLog(hwnd, LogLevel::Error, L"导出失败: " + zipErr);
+                    allOk = false;
+                } else {
+                    // 成功：把临时文件移至回收站，输出目录只留一个 zip
+                    MoveFilesToRecycleBin(dataTmpDir);
+                    PostLog(hwnd, LogLevel::Success,
+                            L"导出完成: " + p.zipPath + L"（" +
+                                std::to_wstring(entries.size()) + L" 个文件）");
+                    PostMessageW(hwnd, WM_APP_ZIP_OK, 0, 0);
+                }
+            }
+        }
+    }
+
+    // ---- 清理临时编译目录 ----
+    if (!cppPath.empty()) {
+        DeleteFileW(cppPath.c_str());
+    }
+    if (!stdExePath.empty()) {
+        DeleteFileW(stdExePath.c_str());
+    }
+    if (!tempDir.empty()) {
+        RemoveDirectoryW(tempDir.c_str());
+    }
+    // 无论成功/失败/取消，临时数据目录都不留残留文件
+    if (!dataTmpDir.empty()) {
+        MoveFilesToRecycleBin(dataTmpDir);
+    }
+
+    if (hwnd != nullptr) {
+        PostDone(hwnd, allOk);
+    }
+    g_running.store(false);
+    return 0;
+}
+
+}  // namespace
+
+bool StartWorker(const WorkerParams& params) {
+    if (g_running.load()) {
+        return false;
+    }
+    g_cancel.store(false);
+    g_params.reset(new WorkerParams(params));
+    g_running.store(true);
+    const HANDLE thread = CreateThread(nullptr, 0, WorkerThread, nullptr, 0, nullptr);
+    if (thread == nullptr) {
+        g_running.store(false);
+        g_params.reset();
+        return false;
+    }
+    CloseHandle(thread);
+    return true;
+}
+
+void CancelWorker() {
+    g_cancel.store(true);
+}
+
+bool IsWorkerRunning() {
+    return g_running.load();
+}
