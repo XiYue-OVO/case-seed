@@ -11,6 +11,9 @@
 
 namespace {
 
+// 循环块单次展开的元素上限（防止数量异常导致内存暴涨）
+constexpr long long kMaxForCount = 1000000;
+
 class Generator {
 public:
     Generator(const PlaceholderMap& configs, uint64_t seed)
@@ -70,12 +73,19 @@ private:
         }
 
         m_generating.insert(name);
-        const bool ok = GenerateOne(cfgIt->second);
+        std::wstring value;
+        double numeric = 0.0;
+        const bool ok = GenerateValue(cfgIt->second, value, numeric);
         m_generating.erase(name);
-        return ok;
+        if (!ok) return false;
+        // 只有"按名字生成"才写入同名同值缓存；循环块里的批量值不写缓存
+        m_values[name] = std::move(value);
+        m_numeric[name] = numeric;
+        return true;
     }
 
-    bool GenerateOne(const PlaceholderConfig& cfg) {
+    // 按配置生成一个值（不写 m_values 缓存）。循环块为每个元素调用它。
+    bool GenerateValue(const PlaceholderConfig& cfg, std::wstring& value, double& numeric) {
         double lo = 0.0;
         double hi = 0.0;
 
@@ -101,7 +111,7 @@ private:
         }
 
         std::wstring core;
-        double numeric = 0.0;
+        double numResult = 0.0;
 
         if (cfg.type == ValueType::Integer || cfg.type == ValueType::LongInteger ||
             cfg.type == ValueType::Char) {
@@ -114,45 +124,45 @@ private:
             if (ilo > ihi) {
                 std::swap(ilo, ihi);
             }
-            long long value = 0;
+            long long intValue = 0;
             bool done = false;
             for (int attempt = 0; attempt < 200 && !done; ++attempt) {
                 // 边界优先：一半概率直接取 min 或 max，便于构造边界测试
                 if (cfg.preferBoundary && (m_rng() % 2 == 0)) {
-                    value = (m_rng() % 2 == 0) ? ilo : ihi;
+                    intValue = (m_rng() % 2 == 0) ? ilo : ihi;
                 } else {
-                    value = std::uniform_int_distribution<long long>(ilo, ihi)(m_rng);
+                    intValue = std::uniform_int_distribution<long long>(ilo, ihi)(m_rng);
                 }
                 core = (cfg.type == ValueType::Char)
-                           ? std::wstring(1, static_cast<wchar_t>(value))
-                           : std::to_wstring(value);
+                           ? std::wstring(1, static_cast<wchar_t>(intValue))
+                           : std::to_wstring(intValue);
                 done = cfg.allowDuplicate || m_usedValues.find(core) == m_usedValues.end();
             }
-            numeric = static_cast<double>(value);
+            numResult = static_cast<double>(intValue);
         } else if (cfg.type == ValueType::Float) {
             const int decimals = std::clamp(cfg.decimals, 0, 10);
-            double value = 0.0;
+            double floatValue = 0.0;
             bool done = false;
             for (int attempt = 0; attempt < 200 && !done; ++attempt) {
                 if (cfg.preferBoundary && (m_rng() % 2 == 0)) {
-                    value = (m_rng() % 2 == 0) ? lo : hi;
+                    floatValue = (m_rng() % 2 == 0) ? lo : hi;
                 } else {
-                    value = std::uniform_real_distribution<double>(lo, hi)(m_rng);
+                    floatValue = std::uniform_real_distribution<double>(lo, hi)(m_rng);
                 }
                 // 先求实际所需长度再动态分配，避免固定缓冲区在极大数值/多小数位时溢出
                 // （swprintf_s 缓冲不足会 __fastfail，导致闪退）。
-                const int need = _scwprintf(L"%.*f", decimals, value);
+                const int need = _scwprintf(L"%.*f", decimals, floatValue);
                 if (need > 0) {
                     std::wstring tmp(static_cast<size_t>(need) + 1, L'\0');
-                    swprintf_s(&tmp[0], tmp.size(), L"%.*f", decimals, value);
+                    swprintf_s(&tmp[0], tmp.size(), L"%.*f", decimals, floatValue);
                     tmp.resize(static_cast<size_t>(need));
                     core = std::move(tmp);
                 } else {
-                    core = std::to_wstring(value);
+                    core = std::to_wstring(floatValue);
                 }
                 done = cfg.allowDuplicate || m_usedValues.find(core) == m_usedValues.end();
             }
-            numeric = value;
+            numResult = floatValue;
         } else {  // ValueType::String
             if (cfg.charset.empty()) {
                 m_error = L"占位符 $" + cfg.name + L"$ 的字符集为空";
@@ -167,27 +177,80 @@ private:
                 const size_t index = static_cast<size_t>(m_rng() % cfg.charset.size());
                 core.push_back(cfg.charset[index]);
             }
-            numeric = static_cast<double>(len);  // 字符串长度可被表达式引用
+            numResult = static_cast<double>(len);  // 字符串长度可被表达式引用
         }
 
         const std::wstring full = cfg.prefix + core + cfg.suffix;
-        m_values[cfg.name] = full;
-        m_numeric[cfg.name] = numeric;
         m_usedValues.insert(core);
+        value = full;
+        numeric = numResult;
         return true;
     }
 
     bool RenderNodes(const TemplateDoc& doc, std::wstring& out) {
+        // 循环块自带换行；若模板里紧跟一个换行则吞掉它，避免多出空行
+        bool swallowNewline = false;
         for (const auto& node : doc) {
             if (node.type == NodeType::Text) {
-                out += node.text;
-            } else {  // NodeType::Placeholder
+                std::wstring text = node.text;
+                if (swallowNewline) {
+                    swallowNewline = false;
+                    if (!text.empty() && text[0] == L'\n') {
+                        text.erase(text.begin());
+                    }
+                }
+                out += text;
+            } else if (node.type == NodeType::Placeholder) {
+                swallowNewline = false;
                 if (!EnsureGenerated(node.text)) {
                     return false;
                 }
                 out += m_values[node.text];
+            } else {  // NodeType::ForLine
+                if (!RenderForLine(node, out)) {
+                    return false;
+                }
+                swallowNewline = true;
             }
         }
+        return true;
+    }
+
+    // 循环块 for($n$,$a$)：输出 n 个"按 $a$ 的配置生成"的值，空格分隔 + 换行。
+    bool RenderForLine(const TemplateNode& node, std::wstring& out) {
+        // 数量占位符必须是本行之前出现过的（渲染到这里时已生成）。
+        // 只在循环块之后出现的不算 —— 此时缓存里没有它，直接报错。
+        const auto numIt = m_numeric.find(node.text);
+        if (m_values.find(node.text) == m_values.end() || numIt == m_numeric.end()) {
+            m_error = L"循环块 for($" + node.text + L"$,$" + node.itemName +
+                      L"$) 中的 $" + node.text + L"$ 必须在本行之前作为占位符出现";
+            return false;
+        }
+
+        long long count = static_cast<long long>(std::floor(numIt->second));
+        if (count < 0) count = 0;
+        if (count > kMaxForCount) {
+            m_error = L"循环块数量 " + std::to_wstring(count) + L" 超过上限 " +
+                      std::to_wstring(kMaxForCount);
+            return false;
+        }
+
+        const auto cfgIt = m_configs.find(node.itemName);
+        if (cfgIt == m_configs.end() || !cfgIt->second.configured) {
+            m_error = L"循环块的元素占位符 $" + node.itemName + L"$ 尚未配置类型与范围";
+            return false;
+        }
+
+        for (long long i = 0; i < count; ++i) {
+            std::wstring value;
+            double numeric = 0.0;
+            if (!GenerateValue(cfgIt->second, value, numeric)) {
+                return false;
+            }
+            if (i > 0) out += L' ';
+            out += value;
+        }
+        out += L'\n';  // "然后回车"；\r\n 转换由 GenerateSample 统一处理
         return true;
     }
 

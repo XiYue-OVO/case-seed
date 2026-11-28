@@ -1,6 +1,21 @@
 # CaseSeed
 
-本地 OI 样例（测试数据）生成器。用C++17编写，Release 编译后是单个绿色exe：双击即用，不写注册表，不依赖任何第三方库或 dll（联网检查更新使用系统自带 WinHTTP）。
+原生C++17公益本地OI样例生成器
+
+---
+
+
+## 相关链接
+
+- Gitee仓库：[https://gitee.com/MC_XiYue_OvO/case-seed](https://gitee.com/MC_XiYue_OvO/case-seed)
+
+- Github仓库：[https://github.com/XiYue-OVO/case-seed](https://github.com/XiYue-OVO/case-seed)
+
+- 维护者B站主页：[https://space.bilibili.com/3546842342099775](https://space.bilibili.com/3546842342099775)
+
+- 爱发电：[https://ifdian.net/a/xiyueovo](https://ifdian.net/a/xiyueovo)
+
+- Wiki：[https://gitee.com/MC_XiYue_OvO/case-seed/wikis/pages](https://gitee.com/MC_XiYue_OvO/case-seed/wikis/pages)
 
 ---
 
@@ -157,13 +172,3 @@ A：检查范围表达式里引用的变量名是否与占位符完全一致（�
 A：可以。切到“已有 exe”模式，直接用任意编译器（MSVC、Clang、g++ 等）预先编译好标程，选中它即可，程序本身不关心标程用什么编译。
 
 ---
-
-## 七、相关链接：
-
-- Gitee仓库：[https://gitee.com/MC_XiYue_OvO/case-seed](https://gitee.com/MC_XiYue_OvO/case-seed)
-
-- Github仓库：[https://github.com/XiYue-OVO/case-seed](https://github.com/XiYue-OVO/case-seed)
-
-- 维护者B站主页：[https://space.bilibili.com/3546842342099775](https://space.bilibili.com/3546842342099775)
-
-- 爱发电：[https://ifdian.net/a/xiyueovo](https://ifdian.net/a/xiyueovo)

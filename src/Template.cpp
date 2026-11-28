@@ -1,6 +1,7 @@
 #include "Template.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace {
 
@@ -9,20 +10,76 @@ bool IsIdentChar(wchar_t c) {
            (c >= L'0' && c <= L'9') || c == L'_';
 }
 
-// 从 pos 开始找下一个 '$'（占位符起始）
+// 从 pos 开始找下一个特殊标记：占位符 '$' 或循环块 "for(" 的起点。
+// 必须同时考虑 "for("，否则普通文本会把 "for(" 连同前面内容一起吞掉。
 size_t NextSpecial(const std::wstring& s, size_t pos) {
-    return s.find(L'$', pos);
+    const size_t dollar = s.find(L'$', pos);
+    const size_t forPos = s.find(L"for(", pos);
+    if (dollar == std::wstring::npos) return forPos;
+    if (forPos == std::wstring::npos) return dollar;
+    return (forPos < dollar) ? forPos : dollar;
+}
+
+// 尝试在 pos 处解析循环块 for($n$,$a$)。
+// 只有完整匹配时才消费字符并追加节点，否则返回 false 交给普通文本处理。
+bool TryParseFor(const std::wstring& s, size_t& pos, TemplateDoc& out) {
+    const std::wstring kFor = L"for(";
+    if (s.compare(pos, kFor.size(), kFor) != 0) return false;
+
+    size_t p = pos + kFor.size();
+    const auto skipWs = [&s, &p]() {
+        while (p < s.size() && (s[p] == L' ' || s[p] == L'\t')) ++p;
+    };
+
+    auto readDollarName = [&s, &p](std::wstring& name) -> bool {
+        if (p >= s.size() || s[p] != L'$') return false;
+        const size_t close = s.find(L'$', p + 1);
+        if (close == std::wstring::npos) return false;
+        name = s.substr(p + 1, close - p - 1);
+        if (!IsValidPlaceholderName(name)) return false;
+        p = close + 1;
+        return true;
+    };
+
+    skipWs();
+    std::wstring countName;
+    if (!readDollarName(countName)) return false;
+    skipWs();
+    if (p >= s.size() || s[p] != L',') return false;
+    ++p;
+    skipWs();
+    std::wstring itemName;
+    if (!readDollarName(itemName)) return false;
+    skipWs();
+    if (p >= s.size() || s[p] != L')') return false;
+    ++p;
+
+    TemplateNode node;
+    node.type = NodeType::ForLine;
+    node.text = countName;
+    node.itemName = itemName;
+    out.push_back(std::move(node));
+    pos = p;
+    return true;
 }
 
 void ParseNodes(const std::wstring& s, size_t& pos, TemplateDoc& out) {
     while (pos < s.size()) {
+        // 循环块 for($n$,$a$)
+        if (s[pos] == L'f' && TryParseFor(s, pos, out)) {
+            continue;
+        }
+
         // 占位符 $name$
         if (s[pos] == L'$') {
             const size_t close = s.find(L'$', pos + 1);
             if (close != std::wstring::npos) {
                 const std::wstring name = s.substr(pos + 1, close - pos - 1);
                 if (IsValidPlaceholderName(name)) {
-                    out.push_back(TemplateNode{NodeType::Placeholder, name});
+                    TemplateNode node;
+                    node.type = NodeType::Placeholder;
+                    node.text = name;
+                    out.push_back(std::move(node));
                     pos = close + 1;
                     continue;
                 }
@@ -33,22 +90,34 @@ void ParseNodes(const std::wstring& s, size_t& pos, TemplateDoc& out) {
         const size_t next = NextSpecial(s, pos);
         const size_t stop = (next == std::wstring::npos) ? s.size() : next;
         if (stop > pos) {
-            out.push_back(TemplateNode{NodeType::Text, s.substr(pos, stop - pos)});
+            TemplateNode node;
+            node.type = NodeType::Text;
+            node.text = s.substr(pos, stop - pos);
+            out.push_back(std::move(node));
             pos = stop;
         } else {
             // 无法识别的单个字符（例如不成对的 '$'），作为文本推进，避免死循环
-            out.push_back(TemplateNode{NodeType::Text, s.substr(pos, 1)});
+            TemplateNode node;
+            node.type = NodeType::Text;
+            node.text = s.substr(pos, 1);
+            out.push_back(std::move(node));
             ++pos;
         }
     }
 }
 
 void CollectNames(const TemplateDoc& doc, std::vector<std::wstring>& names) {
+    const auto add = [&names](const std::wstring& name) {
+        if (std::find(names.begin(), names.end(), name) == names.end()) {
+            names.push_back(name);
+        }
+    };
     for (const auto& node : doc) {
         if (node.type == NodeType::Placeholder) {
-            if (std::find(names.begin(), names.end(), node.text) == names.end()) {
-                names.push_back(node.text);
-            }
+            add(node.text);
+        } else if (node.type == NodeType::ForLine) {
+            // 元素占位符也需要在列表中配置（它是"每行元素的模板"）
+            add(node.itemName);
         }
     }
 }

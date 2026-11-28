@@ -206,7 +206,7 @@ public:
         title->SetColor(Theme::Primary);
         title->SetRect(18, 22, W - 36, 36);
         // 版本号统一取自 Config.h 的 kAppVersion，避免多处硬编码不同步
-        auto* version = AddControl<UILabel>(2, std::wstring(L"正式版 ") + kAppVersion, 13.0f, false);
+        auto* version = AddControl<UILabel>(2, std::wstring(kAppVersion), 13.0f, false);
         version->SetColor(Theme::TextMuted);
         version->SetRect(18, 62, W - 36, 24);
 

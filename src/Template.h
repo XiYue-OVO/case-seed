@@ -1,7 +1,10 @@
 #pragma once
 
 // Template.h - 模板解析与占位符配置结构
-// 模板语法：$name$ 占位符（name 由字母/数字/下划线组成）
+// 模板语法：
+//   $name$              占位符（name 由字母/数字/下划线组成）
+//   for($n$,$a$)        循环块：输出 n 个"按 $a$ 的配置生成"的值（空格分隔 + 换行）
+//                       $n$ 必须是本行之前已出现过的占位符
 
 #include "Common.h"
 
@@ -37,11 +40,12 @@ struct PlaceholderConfig {
 
 using PlaceholderMap = std::map<std::wstring, PlaceholderConfig>;
 
-enum class NodeType { Text, Placeholder };
+enum class NodeType { Text, Placeholder, ForLine };
 
 struct TemplateNode {
     NodeType type = NodeType::Text;
-    std::wstring text;  // Text:字面文本；Placeholder:名称
+    std::wstring text;      // Text:字面文本；Placeholder:名称；ForLine:数量占位符名
+    std::wstring itemName;  // ForLine:元素占位符名（用它的配置生成每个元素）
 };
 
 using TemplateDoc = std::vector<TemplateNode>;

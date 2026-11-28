@@ -49,6 +49,7 @@
 #define ID_TB_SAVE            3112
 #define ID_TB_OPTIONS         3113
 #define ID_TB_ABOUT           3114
+#define ID_TB_WIKI            3115
 
 namespace {
 
@@ -65,7 +66,7 @@ struct AppState {
     std::unique_ptr<UIRadio> rSource, rExe;
     std::unique_ptr<UIListBox> listPh;
     std::unique_ptr<UIButton> bMin, bMax, bClose;
-    std::unique_ptr<UIButton> tbImport, tbExport, tbSave, tbOptions, tbAbout;
+    std::unique_ptr<UIButton> tbImport, tbExport, tbSave, tbOptions, tbAbout, tbWiki;
 
     std::vector<UIControl*> controls;  // 按绘制顺序（后绘制在上）
     UIControl* focused = nullptr;
@@ -464,6 +465,12 @@ void OnCommand(int id) {
             }
             break;
         case ID_TB_ABOUT: ShowAboutDialog(g.hwnd); break;
+        case ID_TB_WIKI:
+            // 打开 Gitee Wiki（使用系统默认浏览器）
+            ShellExecuteW(g.hwnd, L"open",
+                          L"https://gitee.com/MC_XiYue_OvO/case-seed/wikis/pages",
+                          nullptr, nullptr, SW_SHOWNORMAL);
+            break;
         case ID_CMD_CANCEL:
             if (IsWorkerRunning()) {
                 CancelWorker();
@@ -502,6 +509,7 @@ void Layout(int width, int height) {
     g.tbExport->SetRect(tx, toolY + 6, 84, 26); tx += 90;
     g.tbSave->SetRect(tx, toolY + 6, 90, 26); tx += 96;
     g.tbOptions->SetRect(tx, toolY + 6, 78, 26); tx += 84;
+    g.tbWiki->SetRect(tx, toolY + 6, 62, 26); tx += 68;
     g.tbAbout->SetRect(tx, toolY + 6, 64, 26);
 
     const float contentH = height - top - M;
@@ -611,7 +619,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             AddControl<UIPanel>(g.pStd, 2, L"标程设置");
             AddControl<UIPanel>(g.pPlace, 3, L"");  // 内容自带标签，不画卡片标题
 
-            AddControl<UILabel>(g.lFmt, 4, L"直接输入空格与换行，$name$ 为占位符", 11.5f, false);
+            AddControl<UILabel>(g.lFmt, 4, L"顶部栏有 Wiki 入口", 11.5f, false);
             AddControl<UITextEdit>(g.eTemplate, ID_EDIT_TEMPLATE, true, false);
             AddControl<UIButton>(g.bAddInput, ID_BTN_ADDINPUT, L"添加输入", true);
             g.bAddInput->SetOnClick([] { AddInputPlaceholder(); });
@@ -680,6 +688,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             g.tbSave->SetOnClick([] { OnCommand(ID_TB_SAVE); });
             AddControl<UIButton>(g.tbOptions, ID_TB_OPTIONS, L"选项");
             g.tbOptions->SetOnClick([] { OnCommand(ID_TB_OPTIONS); });
+            AddControl<UIButton>(g.tbWiki, ID_TB_WIKI, L"Wiki");
+            g.tbWiki->SetOnClick([] { OnCommand(ID_TB_WIKI); });
             AddControl<UIButton>(g.tbAbout, ID_TB_ABOUT, L"关于");
             g.tbAbout->SetOnClick([] { OnCommand(ID_TB_ABOUT); });
 
@@ -955,7 +965,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_APP_ZIP_OK: {
-            ShowInfoDialog(hwnd, L"导出完成", L"数据已导出为 zip 压缩包，已保存到输出目录。\n输出目录中无散落文件。");
+            ShowInfoDialog(hwnd, L"导出完成", L"数据已导出为 zip 压缩包，已保存到输出目录");
             return 0;
         }
         case WM_APP_UPDATE_LOG: {

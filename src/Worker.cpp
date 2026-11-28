@@ -106,6 +106,9 @@ DWORD WINAPI WorkerThread(LPVOID) {
     std::wstring tempDir;
     std::wstring cppPath;
     std::wstring stdExePath;
+    // 标程 exe 是否由本程序编译生成：只有这种临时产物才在结束时删除；
+    // 用户"已有 exe"模式提供的标程必须原样保留。
+    bool ownStdExe = false;
     std::wstring dataTmpDir;  // 生成数据中转目录，结束时清空
 
     if (g_params) {
@@ -142,6 +145,7 @@ DWORD WINAPI WorkerThread(LPVOID) {
                 CreateDirectoryW(tempDir.c_str(), nullptr);
                 cppPath = tempDir + L"solution.cpp";
                 stdExePath = tempDir + L"solution.exe";
+                ownStdExe = true;  // 临时编译产物，结束时删除
 
                 std::wstring err;
                 if (!cs::WriteTextFile(cppPath, p.sourceCode, false, &err)) {
@@ -189,6 +193,7 @@ DWORD WINAPI WorkerThread(LPVOID) {
                 }
             } else {
                 stdExePath = p.cfg.exePath;
+                ownStdExe = false;  // 用户提供的标程，绝不能删除
                 if (!FileExists(stdExePath)) {
                     PostLog(hwnd, LogLevel::Error, L"找不到标程可执行文件: " + stdExePath);
                     allOk = false;
@@ -345,14 +350,17 @@ DWORD WINAPI WorkerThread(LPVOID) {
     }
 
     // ---- 清理临时编译目录 ----
-    if (!cppPath.empty()) {
-        DeleteFileW(cppPath.c_str());
-    }
-    if (!stdExePath.empty()) {
-        DeleteFileW(stdExePath.c_str());
-    }
-    if (!tempDir.empty()) {
-        RemoveDirectoryW(tempDir.c_str());
+    // 只删除本程序生成的临时产物；用户"已有 exe"提供的标程必须保留
+    if (ownStdExe) {
+        if (!cppPath.empty()) {
+            DeleteFileW(cppPath.c_str());
+        }
+        if (!stdExePath.empty()) {
+            DeleteFileW(stdExePath.c_str());
+        }
+        if (!tempDir.empty()) {
+            RemoveDirectoryW(tempDir.c_str());
+        }
     }
     // 无论成功/失败/取消，临时数据目录都不留残留文件
     if (!dataTmpDir.empty()) {

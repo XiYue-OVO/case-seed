@@ -1,5 +1,7 @@
 #include "AutoUpdate.h"
 
+#include "Config.h"
+
 #include <shellapi.h>
 
 #include <cstdio>
@@ -276,6 +278,14 @@ bool RunAutoUpdateOnStartup() {
         if (!RemoveDirRecursive(nvDir)) {
             UpdateLog(L"清理 CaseSeedNewVision 失败（忽略）");
         }
+
+        // 本次是"由旧版本自动更新上来的新版本"首次启动：打开该版本的 release 页面。
+        // （只有正式版才会走到自动替换，因此这里打开的一定是正式版）
+        const std::wstring url =
+            L"https://gitee.com/MC_XiYue_OvO/case-seed/releases/tag/" +
+            std::wstring(kAppVersion);
+        UpdateLog(L"打开版本发布页: " + url);
+        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 
     // 1) 每次启动都尝试清理残留的 .old-*（强杀/清理失败遗留）
