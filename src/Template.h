@@ -46,6 +46,10 @@ struct TemplateNode {
     NodeType type = NodeType::Text;
     std::wstring text;      // Text:字面文本；Placeholder:名称；ForLine:数量占位符名
     std::wstring itemName;  // ForLine:元素占位符名（用它的配置生成每个元素）
+
+    // 仅 ForLine 使用（解析阶段填写，供渲染阶段校验）
+    bool countDefinedBefore = true;  // $n$ 是否在模板文本顺序上先出现（不被表达式懒生成影响）
+    bool lineAlone = true;           // 是否独占一行（前后除空白外没有其他内容）
 };
 
 using TemplateDoc = std::vector<TemplateNode>;

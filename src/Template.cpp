@@ -1,6 +1,7 @@
 #include "Template.h"
 
 #include <algorithm>
+#include <set>
 #include <utility>
 
 namespace {
@@ -22,7 +23,9 @@ size_t NextSpecial(const std::wstring& s, size_t pos) {
 
 // 尝试在 pos 处解析循环块 for($n$,$a$)。
 // 只有完整匹配时才消费字符并追加节点，否则返回 false 交给普通文本处理。
-bool TryParseFor(const std::wstring& s, size_t& pos, TemplateDoc& out) {
+// seen 为当前已按文本顺序出现过的占位符名，用于判定 $n$ 是否"在本行之前出现"。
+bool TryParseFor(const std::wstring& s, size_t& pos, TemplateDoc& out,
+                 const std::set<std::wstring>& seen) {
     const std::wstring kFor = L"for(";
     if (s.compare(pos, kFor.size(), kFor) != 0) return false;
 
@@ -54,19 +57,44 @@ bool TryParseFor(const std::wstring& s, size_t& pos, TemplateDoc& out) {
     if (p >= s.size() || s[p] != L')') return false;
     ++p;
 
+    // 是否独占一行：向前只允许空白到行首，向后只允许空白到行尾
+    bool lineAlone = true;
+    for (size_t q = pos; q > 0; --q) {
+        const wchar_t c = s[q - 1];
+        if (c == L'\n') break;
+        if (c != L' ' && c != L'\t' && c != L'\r') {
+            lineAlone = false;
+            break;
+        }
+    }
+    if (lineAlone) {
+        for (size_t q = p; q < s.size(); ++q) {
+            const wchar_t c = s[q];
+            if (c == L'\n') break;
+            if (c != L' ' && c != L'\t' && c != L'\r') {
+                lineAlone = false;
+                break;
+            }
+        }
+    }
+
     TemplateNode node;
     node.type = NodeType::ForLine;
     node.text = countName;
     node.itemName = itemName;
+    node.countDefinedBefore = seen.find(countName) != seen.end();
+    node.lineAlone = lineAlone;
     out.push_back(std::move(node));
     pos = p;
     return true;
 }
 
 void ParseNodes(const std::wstring& s, size_t& pos, TemplateDoc& out) {
+    // 按文本顺序记录已经出现过的占位符名（用于循环块的"必须先出现"判定）
+    std::set<std::wstring> seen;
     while (pos < s.size()) {
         // 循环块 for($n$,$a$)
-        if (s[pos] == L'f' && TryParseFor(s, pos, out)) {
+        if (s[pos] == L'f' && TryParseFor(s, pos, out, seen)) {
             continue;
         }
 
@@ -80,6 +108,7 @@ void ParseNodes(const std::wstring& s, size_t& pos, TemplateDoc& out) {
                     node.type = NodeType::Placeholder;
                     node.text = name;
                     out.push_back(std::move(node));
+                    seen.insert(name);
                     pos = close + 1;
                     continue;
                 }

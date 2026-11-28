@@ -269,12 +269,7 @@ DWORD WINAPI WorkerThread(LPVOID) {
                         allOk = false;
                         continue;
                     }
-                    if (run.exitCode != 0) {
-                        PostLog(hwnd, LogLevel::Error,
-                                IndexTag(i) + L" 标程退出码非 0: " +
-                                    std::to_wstring(run.exitCode));
-                        allOk = false;
-                    }
+                    // stderr 先输出，便于诊断；随后即便因退出码非 0 中止也能看到原因
                     if (!run.stderrData.empty()) {
                         std::wstring stderrText = cs::Utf8ToWide(run.stderrData);
                         if (stderrText.size() > 2000) {
@@ -282,7 +277,24 @@ DWORD WINAPI WorkerThread(LPVOID) {
                             stderrText += L"\n...（stderr 过长已截断）";
                         }
                         PostLog(hwnd, LogLevel::Warning,
-                                IndexTag(i) + L" stderr 输出:\n" + cs::Trim(stderrText));
+                                IndexTag(i) + L" stderr 输出（若为读取失败，请检查模板输入与标程是否一致）:\n" +
+                                    cs::Trim(stderrText));
+                    }
+                    // 退出码非 0：进程异常/主动报错。不写 .out，避免"崩溃但仍留下看似正常的输出"
+                    if (run.exitCode != 0) {
+                        PostLog(hwnd, LogLevel::Error,
+                                IndexTag(i) + L" 标程退出码非 0: " +
+                                    std::to_wstring(run.exitCode) + L"，已跳过 .out 生成。");
+                        allOk = false;
+                        continue;
+                    }
+                    // 正常退出但没有任何输出：常见于输入不足导致标程读失败后直接返回
+                    if (run.stdoutData.empty()) {
+                        PostLog(hwnd, LogLevel::Error,
+                                IndexTag(i) + L" 标程没有任何输出，请检查模板输入是否与标程匹配"
+                                              L"（例如标程需要 4 个数而模板只写了 3 个）。已跳过 .out 生成。");
+                        allOk = false;
+                        continue;
                     }
                     std::ofstream outFile(outPath, std::ios::binary | std::ios::trunc);
                     if (outFile) {
