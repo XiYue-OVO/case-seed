@@ -156,6 +156,12 @@ private:
                            : std::to_wstring(intValue);
                 done = cfg.allowDuplicate || m_usedValues.find(core) == m_usedValues.end();
             }
+            if (!done) {
+                // 尝试次数内没找到未用过的值：宁可直接失败，也不静默输出重复数据
+                m_error = L"占位符 $" + cfg.name +
+                          L"$ 在设定范围内已找不到不重复的值（请扩大范围或允许重复）";
+                return false;
+            }
             numResult = static_cast<double>(intValue);
         } else if (cfg.type == ValueType::Float) {
             const int decimals = std::clamp(cfg.decimals, 0, 10);
@@ -179,6 +185,11 @@ private:
                     core = std::to_wstring(floatValue);
                 }
                 done = cfg.allowDuplicate || m_usedValues.find(core) == m_usedValues.end();
+            }
+            if (!done) {
+                m_error = L"占位符 $" + cfg.name +
+                          L"$ 在设定范围内已找不到不重复的值（请扩大范围或允许重复）";
+                return false;
             }
             numResult = floatValue;
         } else {  // ValueType::String

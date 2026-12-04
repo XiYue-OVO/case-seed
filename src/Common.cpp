@@ -1,5 +1,7 @@
 #include "Common.h"
 
+#include "resource.h"
+
 #include <algorithm>
 #include <cctype>
 #include <functional>
@@ -211,6 +213,18 @@ std::wstring AppDataDir() {
 
 std::wstring TempDataDir() {
     return AppDataDir() + L"CaseSeedOIDataTmp\\";
+}
+
+HICON LoadAppIcon(HINSTANCE hInst, int cx, int cy) {
+    // rc 对 ICON 语句的资源名可能是整数 ID（宏展开）或字符串名（未展开），
+    // 两种都试一下，避免加载失败后回退成系统默认图标。
+    HICON h = reinterpret_cast<HICON>(
+        LoadImageW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR));
+    if (h == nullptr) {
+        h = reinterpret_cast<HICON>(
+            LoadImageW(hInst, L"IDI_APP_ICON", IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR));
+    }
+    return h;
 }
 
 std::wstring SanitizeFileName(const std::wstring& name, const std::wstring& fallback) {

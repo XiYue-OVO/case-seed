@@ -83,8 +83,8 @@ echo [INFO] Output: !OUT!
 
 rem ---- 6. Resource script -------------------------------------
 echo [INFO] Compiling resource script ...
-rem /I points to the project root so rc can find icon.ico
-rc /nologo /fo "!OUT!\resource.res" /I "!PROJ!" "!SRC!\resource.rc"
+rem /I src makes rc find resource.h (so IDI_APP_ICON expands to 1); /I project root finds icon.ico
+rc /nologo /fo "!OUT!\resource.res" /I "!SRC!" /I "!PROJ!" "!SRC!\resource.rc"
 if errorlevel 1 (
     echo [ERROR] Resource compilation failed.
     exit /b 1

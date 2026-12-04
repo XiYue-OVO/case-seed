@@ -249,6 +249,55 @@ std::wstring NormalizeVersion(const std::wstring& v) {
     return s;
 }
 
+// ---- 语义化版本比较 ----
+// 只按 major.minor.patch 比较，并在数字相同时认为"正式版 > 预发布版"，
+// 避免远端版本更旧（或 tag 写法为 1.2 而非 1.2.0）时被误判成"有新版本"。
+struct SemVer {
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
+    bool prerelease = false;  // 数字段后带非数字内容，如 1.2.0Beta / 1.2.0-beta
+};
+
+SemVer ParseSemVer(const std::wstring& version) {
+    SemVer s;
+    const std::wstring t = NormalizeVersion(version);
+    int* parts[3] = {&s.major, &s.minor, &s.patch};
+    int idx = 0;
+    size_t i = 0;
+    while (i < t.size() && idx < 3) {
+        const wchar_t c = t[i];
+        if (c >= L'0' && c <= L'9') {
+            long long num = 0;
+            while (i < t.size() && t[i] >= L'0' && t[i] <= L'9') {
+                if (num < 100000000) num = num * 10 + (t[i] - L'0');  // 防溢出
+                ++i;
+            }
+            *parts[idx++] = static_cast<int>(num);
+            if (i < t.size() && t[i] == L'.') {
+                ++i;
+                continue;
+            }
+            break;
+        }
+        s.prerelease = true;  // 非数字开头（如 "beta"）
+        break;
+    }
+    // 数字段之后仍有非空字符（不是小数点）→ 预发布
+    if (i < t.size() && t[i] != L'.') {
+        s.prerelease = true;
+    }
+    return s;
+}
+
+int CompareSemVer(const SemVer& a, const SemVer& b) {
+    if (a.major != b.major) return (a.major < b.major) ? -1 : 1;
+    if (a.minor != b.minor) return (a.minor < b.minor) ? -1 : 1;
+    if (a.patch != b.patch) return (a.patch < b.patch) ? -1 : 1;
+    if (a.prerelease != b.prerelease) return a.prerelease ? -1 : 1;
+    return 0;
+}
+
 struct UpdateParams {
     HWND hwnd = nullptr;
 };
@@ -282,10 +331,11 @@ DWORD WINAPI UpdateThread(LPVOID) {
         return 0;
     }
     const std::wstring tagW = cs::Utf8ToWide(tag);
-    const std::wstring cur = NormalizeVersion(kAppVersion);
-    const std::wstring remote = NormalizeVersion(tagW);
-    if (_wcsicmp(cur.c_str(), remote.c_str()) == 0) {
-        PostUpdateLog(hwnd, L"更新检查：已是最新版本（" + std::wstring(kAppVersion) + L"）。");
+    const SemVer curVer = ParseSemVer(kAppVersion);
+    const SemVer remoteVer = ParseSemVer(tagW);
+    if (CompareSemVer(remoteVer, curVer) <= 0) {
+        PostUpdateLog(hwnd, L"更新检查：当前版本 " + std::wstring(kAppVersion) +
+                               L" 不低于最新版本 " + tagW + L"，无需更新。");
         return 0;
     }
 

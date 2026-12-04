@@ -16,6 +16,7 @@ namespace {
 std::atomic<bool> g_running{false};
 std::atomic<bool> g_cancel{false};
 std::unique_ptr<WorkerParams> g_params;
+HANDLE g_thread = nullptr;  // 工作线程句柄（保留到下一次启动或退出时等待）
 
 void PostLog(HWND hwnd, LogLevel level, const std::wstring& text) {
     auto* entry = new LogEntry{level, text};
@@ -227,7 +228,9 @@ DWORD WINAPI WorkerThread(LPVOID) {
                 const std::wstring outPath =
                     cs::JoinPath(dataTmpDir, baseName + L".out");
 
-                if (p.needIn) {
+                // needOut 也必须先生成 .in：标程的输入就是这个文件，
+                // 否则"仅运行 out"会把空 stdin 喂给标程。
+                if (p.needIn || p.needOut) {
                     std::wstring text;
                     std::wstring err;
                     if (!GenerateSample(p.doc, p.configs, cs::HashString(sampleSeed),
@@ -392,16 +395,21 @@ bool StartWorker(const WorkerParams& params) {
     if (g_running.load()) {
         return false;
     }
+    // 回收上一次的工作线程句柄（线程此时应已结束）
+    if (g_thread != nullptr) {
+        WaitForSingleObject(g_thread, 0);
+        CloseHandle(g_thread);
+        g_thread = nullptr;
+    }
     g_cancel.store(false);
     g_params.reset(new WorkerParams(params));
     g_running.store(true);
-    const HANDLE thread = CreateThread(nullptr, 0, WorkerThread, nullptr, 0, nullptr);
-    if (thread == nullptr) {
+    g_thread = CreateThread(nullptr, 0, WorkerThread, nullptr, 0, nullptr);
+    if (g_thread == nullptr) {
         g_running.store(false);
         g_params.reset();
         return false;
     }
-    CloseHandle(thread);
     return true;
 }
 
@@ -411,4 +419,12 @@ void CancelWorker() {
 
 bool IsWorkerRunning() {
     return g_running.load();
+}
+
+void WaitWorkerDone(DWORD timeoutMs) {
+    if (g_thread != nullptr) {
+        WaitForSingleObject(g_thread, timeoutMs);
+        CloseHandle(g_thread);
+        g_thread = nullptr;
+    }
 }

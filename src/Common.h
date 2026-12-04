@@ -65,6 +65,10 @@ std::wstring AppDataDir();
 // 临时数据目录：<软件数据目录>\CaseSeedOIDataTmp\（末尾带反斜杠）
 std::wstring TempDataDir();
 
+// 加载编译进 exe 的程序图标，按指定尺寸。
+// 兼容图标资源名为整数 ID 或字符串名两种情况；失败返回 nullptr。
+HICON LoadAppIcon(HINSTANCE hInst, int cx, int cy);
+
 // 过滤 Windows 非法文件名字符 \ / : * ? " < > | 及控制字符，并去掉首尾空格/点。
 // 结果为空时返回 fallback（默认 "Data"）。
 std::wstring SanitizeFileName(const std::wstring& name, const std::wstring& fallback = L"Data");

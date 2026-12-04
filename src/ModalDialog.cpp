@@ -278,9 +278,13 @@ INT_PTR ModalDialog::DoModal(HWND parent) {
         wc.hInstance = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(parent, GWLP_HINSTANCE));
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.hbrBackground = nullptr;
-        // 与主窗口一致的程序图标
-        wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(IDI_APP_ICON));
-        wc.hIconSm = wc.hIcon;
+        // 与主窗口一致：按系统要求加载对应尺寸，并兼容两种资源名
+        wc.hIcon = cs::LoadAppIcon(wc.hInstance, GetSystemMetrics(SM_CXICON),
+                                   GetSystemMetrics(SM_CYICON));
+        wc.hIconSm = cs::LoadAppIcon(wc.hInstance, GetSystemMetrics(SM_CXSMICON),
+                                     GetSystemMetrics(SM_CYSMICON));
+        if (wc.hIcon == nullptr) wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+        if (wc.hIconSm == nullptr) wc.hIconSm = wc.hIcon;
         wc.lpszClassName = L"CaseSeedModalDialog";
         if (RegisterClassExW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
             return IDCANCEL;
@@ -313,6 +317,10 @@ INT_PTR ModalDialog::DoModal(HWND parent) {
     ShowWindow(m_hwnd, SW_SHOW);
     UpdateWindow(m_hwnd);
 
+    // 嵌套模态（例如对话框打开期间 Worker 投递警告触发了第二层对话框）时，
+    // 只有最外层退出才能恢复父窗口，否则内层退出会让主窗口在对话框仍打开时变为可用。
+    static int g_modalDepth = 0;
+    ++g_modalDepth;
     EnableWindow(parent, FALSE);
     MSG msg{};
     while (!m_done && GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -320,8 +328,11 @@ INT_PTR ModalDialog::DoModal(HWND parent) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    EnableWindow(parent, TRUE);
-    SetForegroundWindow(parent);
+    --g_modalDepth;
+    if (g_modalDepth == 0) {
+        EnableWindow(parent, TRUE);
+        SetForegroundWindow(parent);
+    }
 
     m_renderer.Shutdown();
     if (IsWindow(m_hwnd)) DestroyWindow(m_hwnd);

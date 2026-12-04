@@ -1002,8 +1002,24 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
 
+        case WM_COMMAND: {
+            // 加速器表（Ctrl+S / F5 / Esc）经 TranslateAccelerator 转成 WM_COMMAND，
+            // 必须在这里处理，否则按键会被 DefWindowProc 丢弃。
+            switch (LOWORD(wp)) {
+                case ID_CMD_SAVE_TPL: OnCommand(ID_TB_SAVE); break;
+                case ID_CMD_GENRUN: OnGenerate(true, true); break;
+                case ID_CMD_CANCEL: OnCommand(ID_CMD_CANCEL); break;
+                default: break;
+            }
+            return 0;
+        }
+
         case WM_CLOSE:
-            if (IsWorkerRunning()) CancelWorker();
+            if (IsWorkerRunning()) {
+                // 先请求取消并等待线程收尾，避免直接退出导致临时目录/zip 残留
+                CancelWorker();
+                WaitWorkerDone(8000);
+            }
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY: {
@@ -1027,14 +1043,16 @@ HWND CreateMainWindow(HINSTANCE hInst, int nCmdShow) {
     wc.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInst;
-    // 程序图标（编译进 exe 的 icon.ico）
-    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(IDI_APP_ICON));
+    // 程序图标（编译进 exe 的 icon.ico）。
+    // 必须按系统要求分别加载大/小图标：LoadIconW 固定取 32x32，高 DPI 下
+    // 任务栏/标题栏需要更大的尺寸，尺寸不符时会回退成 exe 默认图标。
+    wc.hIcon = cs::LoadAppIcon(hInst, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
     wc.lpszClassName = L"CaseSeedMainWindow";
-    wc.hIconSm = (wc.hIcon != nullptr)
-                     ? wc.hIcon
-                     : LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIconSm = cs::LoadAppIcon(hInst, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+    if (wc.hIcon == nullptr) wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    if (wc.hIconSm == nullptr) wc.hIconSm = wc.hIcon;
     if (RegisterClassExW(&wc) == 0) return nullptr;
 
     const HWND hwnd = CreateWindowExW(

@@ -101,9 +101,19 @@ ProcResult RunProcess(const std::wstring& commandLine, const std::string& inputT
     std::vector<wchar_t> cmdBuf(cmd.begin(), cmd.end());
     cmdBuf.push_back(L'\0');
 
+    // 用 Job 对象托管整棵进程树：超时/取消时能连同孙进程一起终止。
+    // 否则孙进程会继续持有管道写端，读线程永远等不到 EOF，join 卡死。
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    if (job != nullptr) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jinfo = {};
+        jinfo.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jinfo, sizeof(jinfo));
+    }
+
+    // CREATE_SUSPENDED：先挂起，加入 Job 后再恢复，避免进程在加入 Job 前就派生子进程
     const BOOL created = CreateProcessW(
         nullptr, cmdBuf.data(), nullptr, nullptr, TRUE,
-        CREATE_NO_WINDOW,
+        CREATE_NO_WINDOW | CREATE_SUSPENDED,
         nullptr,
         workingDir.empty() ? nullptr : workingDir.c_str(),
         &si, &pi);
@@ -117,8 +127,13 @@ ProcResult RunProcess(const std::wstring& commandLine, const std::string& inputT
         CloseIf(hInR); CloseIf(hInW);
         CloseIf(hOutR); CloseIf(hOutW);
         CloseIf(hErrR); CloseIf(hErrW);
+        if (job != nullptr) CloseHandle(job);
         return result;
     }
+    if (job != nullptr) {
+        AssignProcessToJobObject(job, pi.hProcess);  // 失败则退回 TerminateProcess
+    }
+    ResumeThread(pi.hThread);
 
     result.started = true;
     // 父进程不再需要子进程的那一端
@@ -147,11 +162,13 @@ ProcResult RunProcess(const std::wstring& commandLine, const std::string& inputT
         }
         if (cancelFlag != nullptr && cancelFlag->load(std::memory_order_relaxed)) {
             result.cancelled = true;
+            if (job != nullptr) TerminateJobObject(job, 1);
             TerminateProcess(pi.hProcess, 1);
             break;
         }
         if (GetTickCount64() - begin >= static_cast<ULONGLONG>(timeoutMs)) {
             result.timedOut = true;  // 超时强制结束进程
+            if (job != nullptr) TerminateJobObject(job, 1);
             TerminateProcess(pi.hProcess, 1);
             break;
         }
@@ -167,6 +184,12 @@ ProcResult RunProcess(const std::wstring& commandLine, const std::string& inputT
     }
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
+
+    // 关闭 Job（KILL_ON_JOB_CLOSE）：清理任何仍存活的孙进程，
+    // 它们持有的管道写端随之关闭，下面的 join 才不会永久阻塞。
+    if (job != nullptr) {
+        CloseHandle(job);
+    }
 
     // 进程已结束，管道写端关闭，三个 I/O 线程都会读到 EOF / 断管并退出。
     tIn.join();

@@ -22,3 +22,7 @@ struct WorkerParams {
 bool StartWorker(const WorkerParams& params);
 void CancelWorker();
 bool IsWorkerRunning();
+
+// 等待工作线程真正结束（最多 timeoutMs 毫秒）。
+// 关闭窗口前调用，确保线程来得及完成临时文件清理，避免进程退出时残留半成品。
+void WaitWorkerDone(DWORD timeoutMs);
